@@ -11,8 +11,8 @@
     "photography"
   ],
   "description": "Ente Museum is the core backend server for all Ente apps and must be installed prior to any other Ente app",
-  "tipi_version": 14,
-  "version": "163f45c26f130090abed03649530f53d2d976565",
+  "tipi_version": 15,
+  "version": "0ff1d2c49460a197e041035aceab44a4a1b1a132",
   "source": "https://github.com/ente/ente",
   "exposable": true,
   "form_fields": [
@@ -167,6 +167,6 @@
     "arm64"
   ],
   "created_at": 1782504583621,
-  "updated_at": 1789501452189,
+  "updated_at": 1797716949845,
   "dynamic_config": true
 }

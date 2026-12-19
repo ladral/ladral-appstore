@@ -11,8 +11,8 @@
     "photography"
   ],
   "description": "Ente Photos is a privacy-focused photo and video storage app that uses end-to-end encryption to keep your memories secure.",
-  "tipi_version": 11,
-  "version": "86d67574787055d13512d15f19089f66c5fe1f96",
+  "tipi_version": 12,
+  "version": "a104de2f80920d32e26452a00e310d007e9617ba",
   "source": "https://github.com/ente/ente",
   "exposable": true,
   "form_fields": [
@@ -21,6 +21,6 @@
     "arm64"
   ],
   "created_at": 1782929768681,
-  "updated_at": 1789501554038,
+  "updated_at": 1797716949845,
   "dynamic_config": true
 }
