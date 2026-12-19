@@ -2,7 +2,7 @@ x-runtipi:
   schema_version: 2
 services:
   caddy:
-    image: ghcr.io/coreruleset/coraza-crs:4.29.0-caddy-alpine-202609021109
+    image: ghcr.io/coreruleset/coraza-crs:4.31.0-caddy-alpine-202612190612
     restart: unless-stopped
     command:
       - >
@@ -98,7 +98,7 @@ services:
       internal_port: 3000
       is_main: true
   ente-web:
-    image: ghcr.io/ente/web:86d67574787055d13512d15f19089f66c5fe1f96
+    image: ghcr.io/ente/web:a104de2f80920d32e26452a00e310d007e9617ba
     restart: unless-stopped
     environment:
       - ENTE_PHOTOS_ORIGIN=https://${APP_EXPOSED_DOMAIN:-${APP_LOCAL_DOMAIN}}
