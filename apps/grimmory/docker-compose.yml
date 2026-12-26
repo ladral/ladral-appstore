@@ -1,0 +1,134 @@
+x-runtipi:
+  schema_version: 2
+
+services:
+  caddy:
+    image: ghcr.io/coreruleset/coraza-crs:4.29.0-caddy-alpine-202609021109
+    restart: unless-stopped
+    environment:
+      # CRS in blocking mode (image default is detection-only)
+      - CORAZA_DEFAULT_PHASE1_ACTION=phase:1,log,auditlog,deny,status:403
+      - CORAZA_DEFAULT_PHASE2_ACTION=phase:2,log,auditlog,deny,status:403
+      # Proper replacement for the old 911100 workaround: CRS method enforcement (900200) now accepts PUT/DELETE/PATCH
+      - ALLOWED_METHODS=GET HEAD POST OPTIONS PUT DELETE PATCH
+    volumes:
+      # Generated files, saved in an app-local coraza/ folder next to this compose file
+      - ./coraza/grimmory-coraza.conf:/opt/coraza/rules.d/grimmory-coraza.conf:ro
+      - ./coraza/grimmory-schema.json:/opt/coraza/rules.d/grimmory-schema.json:ro
+    command:
+      - |
+        # Write Caddyfile
+
+        cat << 'EOF' > /etc/caddy/Caddyfile
+
+        # Ensure Coraza WAF runs first - this must be included for Coraza to be working
+
+        {
+          order coraza_waf first
+          log {
+            output stdout
+            format console
+            level INFO
+          }
+        }
+
+        :6060 {
+
+         # Load Coraza configuration
+
+          coraza_waf {
+
+            # Main configuration file
+            include /opt/coraza/config/coraza.conf
+
+            # User defined configuration files
+            include /opt/coraza/config.d/*.conf
+
+            # OWASP Core Rule Set (CRS) Setup
+            include /opt/coraza/config/crs-setup.conf
+
+            include /opt/coraza/owasp-crs/plugins/*-config.conf
+            include /opt/coraza/owasp-crs/plugins/*-before.conf
+
+            # User plugins Setup
+            include /opt/coraza/plugins/*-config.conf
+            include /opt/coraza/plugins/*-before.conf
+
+            # OWASP Core Rule Set (CRS)
+            include /opt/coraza/owasp-crs/rules/*.conf
+
+            include /opt/coraza/owasp-crs/plugins/*-after.conf
+
+            # User plugins after
+            include /opt/coraza/plugins/*-after.conf
+
+            # Other baked in rule sets or configurations
+            include /opt/coraza/rules/*.conf
+
+            # User defined rule sets - grimmory-coraza.conf is mounted here
+            include /opt/coraza/rules.d/*.conf
+
+            # Any overrides specified in env vars
+            include /opt/coraza/overrides/*.conf
+          }
+
+          reverse_proxy grimmory:6060
+        }
+
+        EOF
+
+        # Generate coraza.conf and apply the env-based CRS settings (blocking + allowed methods)
+        /entrypoint.sh
+
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    entrypoint: /bin/sh -c
+    x-runtipi:
+      internal_port: 6060
+      is_main: true
+
+  grimmory:
+    image: grimmory/grimmory:v3.5.0
+    container_name: grimmory
+    environment:
+      - USER_ID=${APP_USER_ID}
+      - GROUP_ID=${APP_GROUP_ID}
+      - TZ=${TZ}
+      - DATABASE_URL=${DATABASE_URL}
+      - DATABASE_USERNAME=${DB_USER}
+      - DATABASE_PASSWORD=${DB_PASSWORD}
+      - SERVER_PORT=${SERVER_PORT}
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    ports:
+      - "${SERVER_PORT}:${SERVER_PORT}"
+    volumes:
+      - ./data:/app/data
+      - ./books:/books
+      - ./bookdrop:/bookdrop
+    healthcheck:
+      test: wget -q -O - http://localhost:6060/api/v1/healthcheck
+      interval: 60s
+      retries: 5
+      start_period: 60s
+      timeout: 10s
+    restart: unless-stopped
+
+  mariadb:
+    image: lscr.io/linuxserver/mariadb:11.4.5
+    environment:
+      - PUID=${DB_USER_ID}
+      - PGID=${DB_GROUP_ID}
+      - TZ=${TZ}
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${DB_USER}
+      - MYSQL_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - ./mariadb/config:/config
+    restart: unless-stopped
+    healthcheck:
+      test: CMD mariadb-admin ping -h mariadb
+      interval: 5s
+      timeout: 5s
+      retries: 10
