@@ -1,0 +1,5 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Any well-formed JSON object or array. Fields are validated by grimmory-coraza.conf.",
+  "type": ["object", "array"]
+}

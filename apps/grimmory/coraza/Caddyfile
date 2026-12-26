@@ -1,0 +1,67 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+
+	# Ensure Coraza WAF runs first - this must be included for Coraza to be working
+	order coraza_waf first
+
+	log {
+		output stdout
+		format filter {
+			wrap console
+			fields {
+				uri query {
+					replace token REDACTED
+				}
+			}
+		}
+		level INFO
+	}
+
+	servers {
+		# Take X-Forwarded-* only from Runtipi's Traefik (Docker's default address
+		# pool). Clients using the open port directly cannot spoof their address.
+		trusted_proxies static 172.16.0.0/12
+		trusted_proxies_strict
+	}
+}
+
+:6060 {
+	coraza_waf {
+		# Main configuration file
+		include /opt/coraza/config/coraza.conf
+
+		# User defined configuration files - grimmory-before.conf
+		include /opt/coraza/config.d/*.conf
+
+		# OWASP Core Rule Set (CRS) Setup
+		include /opt/coraza/config/crs-setup.conf
+
+		include /opt/coraza/owasp-crs/plugins/*-config.conf
+		include /opt/coraza/owasp-crs/plugins/*-before.conf
+
+		# OWASP Core Rule Set (CRS)
+		include /opt/coraza/owasp-crs/rules/*.conf
+
+		include /opt/coraza/owasp-crs/plugins/*-after.conf
+
+		# Generated API allowlist. Named explicitly: a glob that matches nothing is
+		# not an error, a missing file is.
+		include /opt/coraza/rules.d/grimmory-coraza.conf
+	}
+
+	reverse_proxy grimmory:6060 {
+		# Grimmory's proxy authentication is disabled; never forward its headers
+		header_up -Remote-User
+		header_up -Remote-Name
+		header_up -Remote-Email
+		header_up -Remote-Groups
+	}
+}
+
+# Container healthcheck
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond 200
+}
