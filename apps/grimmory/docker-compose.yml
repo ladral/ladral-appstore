@@ -1,134 +1,126 @@
 x-runtipi:
   schema_version: 2
-
 services:
+  # Only entry point. Grimmory and MariaDB publish no ports, so nothing can reach
+  # them without passing the WAF.
   caddy:
-    image: ghcr.io/coreruleset/coraza-crs:4.29.0-caddy-alpine-202609021109
+    image: ghcr.io/coreruleset/coraza-crs:4.31.0-caddy-alpine-202612190612@sha256:3c3998fb6678c6d37f82bb674686943935d592dc5133c95c61724a1f0a3c6d2d
     restart: unless-stopped
     environment:
-      # CRS in blocking mode (image default is detection-only)
+      # A single CRS match denies the request, instead of only counting towards the anomaly score
       - CORAZA_DEFAULT_PHASE1_ACTION=phase:1,log,auditlog,deny,status:403
       - CORAZA_DEFAULT_PHASE2_ACTION=phase:2,log,auditlog,deny,status:403
-      # Proper replacement for the old 911100 workaround: CRS method enforcement (900200) now accepts PUT/DELETE/PATCH
-      - ALLOWED_METHODS=GET HEAD POST OPTIONS PUT DELETE PATCH
+      - ALLOWED_METHODS=GET HEAD POST PUT PATCH DELETE
+      # The audit log prints full URLs, and Grimmory puts access tokens in some of
+      # them. Denied requests are still logged by Caddy, with the token removed.
+      - CORAZA_AUDIT_ENGINE=Off
     volumes:
-      # Generated files, saved in an app-local coraza/ folder next to this compose file
-      - ./coraza/grimmory-coraza.conf:/opt/coraza/rules.d/grimmory-coraza.conf:ro
-      - ./coraza/grimmory-schema.json:/opt/coraza/rules.d/grimmory-schema.json:ro
-    command:
-      - |
-        # Write Caddyfile
-
-        cat << 'EOF' > /etc/caddy/Caddyfile
-
-        # Ensure Coraza WAF runs first - this must be included for Coraza to be working
-
-        {
-          order coraza_waf first
-          log {
-            output stdout
-            format console
-            level INFO
-          }
-        }
-
-        :6060 {
-
-         # Load Coraza configuration
-
-          coraza_waf {
-
-            # Main configuration file
-            include /opt/coraza/config/coraza.conf
-
-            # User defined configuration files
-            include /opt/coraza/config.d/*.conf
-
-            # OWASP Core Rule Set (CRS) Setup
-            include /opt/coraza/config/crs-setup.conf
-
-            include /opt/coraza/owasp-crs/plugins/*-config.conf
-            include /opt/coraza/owasp-crs/plugins/*-before.conf
-
-            # User plugins Setup
-            include /opt/coraza/plugins/*-config.conf
-            include /opt/coraza/plugins/*-before.conf
-
-            # OWASP Core Rule Set (CRS)
-            include /opt/coraza/owasp-crs/rules/*.conf
-
-            include /opt/coraza/owasp-crs/plugins/*-after.conf
-
-            # User plugins after
-            include /opt/coraza/plugins/*-after.conf
-
-            # Other baked in rule sets or configurations
-            include /opt/coraza/rules/*.conf
-
-            # User defined rule sets - grimmory-coraza.conf is mounted here
-            include /opt/coraza/rules.d/*.conf
-
-            # Any overrides specified in env vars
-            include /opt/coraza/overrides/*.conf
-          }
-
-          reverse_proxy grimmory:6060
-        }
-
-        EOF
-
-        # Generate coraza.conf and apply the env-based CRS settings (blocking + allowed methods)
-        /entrypoint.sh
-
-        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
-    entrypoint: /bin/sh -c
+      # Runtipi refreshes the installed app folder on every update, unlike APP_DATA_DIR.
+      # create_host_path: false stops the app from starting without its rules.
+      - type: bind
+        source: ${ROOT_FOLDER_HOST}/apps/${APP_STORE_ID}/grimmory/coraza/Caddyfile
+        target: /config/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROOT_FOLDER_HOST}/apps/${APP_STORE_ID}/grimmory/coraza/grimmory-before.conf
+        target: /opt/coraza/config.d/grimmory-before.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROOT_FOLDER_HOST}/apps/${APP_STORE_ID}/grimmory/coraza/grimmory-coraza.conf
+        target: /opt/coraza/rules.d/grimmory-coraza.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROOT_FOLDER_HOST}/apps/${APP_STORE_ID}/grimmory/coraza/grimmory-schema.json
+        target: /opt/coraza/rules.d/grimmory-schema.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      grimmory:
+        condition: service_started
+    healthcheck:
+      test: wget -q --spider http://127.0.0.1:8081/
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    cap_drop:
+      - ALL
+    cap_add:
+      # Set as a file capability on the caddy binary, which cannot start without it
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     x-runtipi:
       internal_port: 6060
       is_main: true
-
   grimmory:
-    image: grimmory/grimmory:v3.5.0
-    container_name: grimmory
+    image: grimmory/grimmory:v3.7.0@sha256:aab055e8fe7ab34d5821b7ab3ad7b2b118f9aa8dfdd7e74764f9ea3aa35cc241
+    restart: unless-stopped
+    volumes:
+      - ${APP_DATA_DIR}/data:/app/data
+      - ${APP_DATA_DIR}/books:/books
+      - ${APP_DATA_DIR}/bookdrop:/bookdrop
     environment:
-      - USER_ID=${APP_USER_ID}
-      - GROUP_ID=${APP_GROUP_ID}
+      - USER_ID=1000
+      - GROUP_ID=1000
       - TZ=${TZ}
-      - DATABASE_URL=${DATABASE_URL}
-      - DATABASE_USERNAME=${DB_USER}
-      - DATABASE_PASSWORD=${DB_PASSWORD}
-      - SERVER_PORT=${SERVER_PORT}
+      - DATABASE_URL=jdbc:mariadb://mariadb:3306/grimmory
+      - DATABASE_USERNAME=grimmory
+      - DATABASE_PASSWORD=${GRIMMORY_DB_PASSWORD}
+      # Grimmory's default allows every origin
+      - ALLOWED_ORIGINS=${APP_PROTOCOL:-http}://${APP_DOMAIN}
+      - API_DOCS_ENABLED=false
+      - REMOTE_AUTH_ENABLED=false
     depends_on:
       mariadb:
         condition: service_healthy
-    ports:
-      - "${SERVER_PORT}:${SERVER_PORT}"
-    volumes:
-      - ./data:/app/data
-      - ./books:/books
-      - ./bookdrop:/bookdrop
     healthcheck:
-      test: wget -q -O - http://localhost:6060/api/v1/healthcheck
+      test: wget -q --spider http://127.0.0.1:6060/api/v1/healthcheck
       interval: 60s
+      timeout: 10s
       retries: 5
       start_period: 60s
-      timeout: 10s
-    restart: unless-stopped
-
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
   mariadb:
-    image: lscr.io/linuxserver/mariadb:11.4.5
-    environment:
-      - PUID=${DB_USER_ID}
-      - PGID=${DB_GROUP_ID}
-      - TZ=${TZ}
-      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
-      - MYSQL_DATABASE=${MYSQL_DATABASE}
-      - MYSQL_USER=${DB_USER}
-      - MYSQL_PASSWORD=${DB_PASSWORD}
-    volumes:
-      - ./mariadb/config:/config
+    image: mariadb:11.4.14@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
     restart: unless-stopped
+    volumes:
+      - ${APP_DATA_DIR}/mariadb:/var/lib/mysql
+    environment:
+      - TZ=${TZ}
+      - MARIADB_DATABASE=grimmory
+      - MARIADB_USER=grimmory
+      - MARIADB_PASSWORD=${GRIMMORY_DB_PASSWORD}
+      - MARIADB_ROOT_PASSWORD=${GRIMMORY_DB_ROOT_PASSWORD}
+      - MARIADB_ROOT_HOST=localhost
+      - MARIADB_AUTO_UPGRADE=1
     healthcheck:
-      test: CMD mariadb-admin ping -h mariadb
-      interval: 5s
+      test: healthcheck.sh --connect --innodb_initialized
+      interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 60s
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true

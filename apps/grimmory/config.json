@@ -1,0 +1,37 @@
+{
+  "name": "Grimmory",
+  "id": "grimmory",
+  "available": true,
+  "short_desc": "Self-hosted digital library for your books, comics and audiobooks.",
+  "author": "grimmory-tools",
+  "port": 28776,
+  "categories": [
+    "books"
+  ],
+  "description": "Grimmory is a powerful, self-hosted web application designed to organize and manage your personal book collection with elegance and ease. Build your dream library with an intuitive interface, robust metadata management, and seamless multi-user support.",
+  "tipi_version": 1,
+  "version": "3.7.0",
+  "source": "https://github.com/grimmory-tools/grimmory",
+  "exposable": true,
+  "form_fields": [
+    {
+      "type": "random",
+      "label": "Database password",
+      "min": 32,
+      "env_variable": "GRIMMORY_DB_PASSWORD"
+    },
+    {
+      "type": "random",
+      "label": "Database root password",
+      "min": 32,
+      "env_variable": "GRIMMORY_DB_ROOT_PASSWORD"
+    }
+  ],
+  "supported_architectures": [
+    "arm64",
+    "amd64"
+  ],
+  "created_at": 1798268518980,
+  "updated_at": 1798268518980,
+  "dynamic_config": true
+}
